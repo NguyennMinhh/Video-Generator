@@ -5,7 +5,7 @@ Takes the full editor spec JSON and renders a final MP4.
 Spec structure (mirrors frontend editorStore):
 {
   orientation: "vertical" | "horizontal",
-  images: [{ path, duration_seconds, motion_effect, filter_effect }],
+  images: [{ path, start_time, motion_effect, filter_effect }],  # start_time in seconds
   transition: "cut" | "fade" | "slide_left" | "slide_up" | "zoom_blend",
   transition_duration: 0.5,
   title: { text, start, end, style, position },
@@ -74,6 +74,39 @@ def render_video(spec_json: str, output_name: str, on_progress: Callable[[int], 
 
 # ── Step 1: Slideshow ─────────────────────────────────────────────────────────
 
+def _compute_image_durations(images: list, total_duration: float) -> list[float]:
+    """Convert start_time model to per-image durations. Also handles legacy duration_seconds."""
+    result = []
+    for i, img in enumerate(images):
+        if img.get("start_time") is not None:
+            start = float(img["start_time"])
+            end   = float(images[i + 1]["start_time"]) if i + 1 < len(images) else total_duration
+            dur   = end - start
+            if dur <= 0:
+                raise ValueError(
+                    f"Image {i} has start_time={start} >= next image start_time={end}. "
+                    "Images must be ordered by ascending start_time."
+                )
+            result.append(dur)
+        else:
+            result.append(float(img.get("duration_seconds", 5)))
+    return result
+
+
+def _get_total_duration(spec: dict) -> float:
+    """Determine total video duration from audio spec, falling back to image start times."""
+    tts = spec.get("audio", {}).get("tts") or {}
+    if tts.get("duration_seconds"):
+        return float(tts["duration_seconds"])
+    images = spec.get("images", [])
+    if images:
+        last = images[-1]
+        if last.get("start_time") is not None:
+            return float(last["start_time"]) + 10.0
+        return sum(float(img.get("duration_seconds", 5)) for img in images)
+    return 30.0
+
+
 def _build_slideshow(spec: dict, w: int, h: int, tmp: Path) -> Path:
     images     = spec.get("images", [])
     transition = spec.get("transition", "fade")
@@ -83,6 +116,9 @@ def _build_slideshow(spec: dict, w: int, h: int, tmp: Path) -> Path:
     if not images:
         raise ValueError("No images provided")
 
+    total_dur = _get_total_duration(spec)
+    durations = _compute_image_durations(images, total_dur)
+
     # Build concat filter
     inputs  = []
     filters = []
@@ -90,7 +126,7 @@ def _build_slideshow(spec: dict, w: int, h: int, tmp: Path) -> Path:
 
     for i, img in enumerate(images):
         path = img["path"] if img["path"].startswith("/") else str(UPLOADS_DIR / "images" / Path(img["path"]).name)
-        dur  = float(img.get("duration_seconds", 5))
+        dur  = durations[i]
         motion = img.get("motion_effect", "none")
         filt   = img.get("filter_effect", "normal")
 

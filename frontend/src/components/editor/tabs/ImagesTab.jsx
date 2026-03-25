@@ -60,8 +60,6 @@ export default function ImagesTab() {
     handleFiles(e.dataTransfer.files)
   }
 
-  const totalDuration = images.reduce((s, i) => s + (i.duration_seconds || 5), 0)
-
   return (
     <div className="space-y-5">
       {/* Upload zone */}
@@ -74,29 +72,40 @@ export default function ImagesTab() {
           className="hidden" onChange={(e) => handleFiles(e.target.files)} />
       </div>
 
-      {/* Duration summary */}
+      {/* Image count */}
       {images.length > 0 && (
         <p className="text-xs text-zinc-500 text-right">
-          Total: {totalDuration.toFixed(1)}s — {images.length} image{images.length !== 1 ? 's' : ''}
+          {images.length} image{images.length !== 1 ? 's' : ''} — duration follows audio
         </p>
       )}
 
       {/* Image list */}
       {images.length === 0
         ? <p className="text-zinc-600 text-sm text-center py-4">No images yet. Add images above.</p>
-        : images.map((img, idx) => (
+        : images.map((img, idx) => {
+          const nextStart = images[idx + 1]?.start_time ?? null
+          const derivedDur = nextStart != null
+            ? Math.max(0, nextStart - (img.start_time ?? 0)).toFixed(1)
+            : null
+
+          return (
           <div key={img.id} className="bg-zinc-800 rounded-xl overflow-hidden">
             <div className="flex gap-3 p-3">
               <img src={staticUrl(img.url)} alt="" className="w-16 h-12 object-cover rounded-lg flex-shrink-0" />
               <div className="flex-1 min-w-0">
                 <p className="text-xs text-zinc-400 truncate">{img.filename}</p>
                 <div className="flex items-center gap-2 mt-1.5">
-                  <input type="number" min={1} max={60} step={0.5}
-                    value={img.duration_seconds || 5}
-                    onChange={(e) => updateImage(img.id, { duration_seconds: Number(e.target.value) })}
-                    className="w-16 bg-zinc-900 rounded px-2 py-1 text-xs text-center border border-zinc-700"
-                  />
-                  <span className="text-xs text-zinc-500">seconds</span>
+                  <div>
+                    <label className="text-[10px] text-zinc-600 block mb-0.5">Appears at (s)</label>
+                    <input type="number" min={0} step={0.5}
+                      value={img.start_time ?? 0}
+                      onChange={(e) => updateImage(img.id, { start_time: Number(e.target.value) })}
+                      className="w-20 bg-zinc-900 rounded px-2 py-1 text-xs text-center border border-zinc-700"
+                    />
+                  </div>
+                  <span className="text-[10px] text-zinc-600 mt-4">
+                    {derivedDur != null ? `lasts ${derivedDur}s` : 'to end'}
+                  </span>
                 </div>
               </div>
               <button onClick={() => removeImage(img.id)}
@@ -127,7 +136,7 @@ export default function ImagesTab() {
               </div>
             </div>
           </div>
-        ))
+        )})
       }
 
       {/* Transition */}

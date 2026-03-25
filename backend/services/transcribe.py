@@ -7,16 +7,16 @@ import os
 from typing import Any
 
 
-async def transcribe_audio(audio_path: str) -> list[dict]:
+async def transcribe_audio(audio_path: str, language: str | None = None) -> list[dict]:
     use_local = os.getenv("LOCAL_WHISPER", "true").lower() != "false"
 
     if use_local:
-        return _local_whisper(audio_path)
+        return _local_whisper(audio_path, language)
     else:
-        return await _api_whisper(audio_path)
+        return await _api_whisper(audio_path, language)
 
 
-def _local_whisper(audio_path: str) -> list[dict]:
+def _local_whisper(audio_path: str, language: str | None) -> list[dict]:
     try:
         import whisper
     except ImportError:
@@ -24,7 +24,7 @@ def _local_whisper(audio_path: str) -> list[dict]:
 
     model_name = os.getenv("WHISPER_MODEL", "base")
     model = whisper.load_model(model_name)
-    result = model.transcribe(audio_path)
+    result = model.transcribe(audio_path, language=language)
 
     return [
         {
@@ -38,7 +38,7 @@ def _local_whisper(audio_path: str) -> list[dict]:
     ]
 
 
-async def _api_whisper(audio_path: str) -> list[dict]:
+async def _api_whisper(audio_path: str, language: str | None) -> list[dict]:
     import openai
     client = openai.AsyncOpenAI(api_key=os.getenv("OPENAI_API_KEY"))
 
@@ -46,6 +46,7 @@ async def _api_whisper(audio_path: str) -> list[dict]:
         response = await client.audio.transcriptions.create(
             model="whisper-1",
             file=f,
+            language=language,
             response_format="verbose_json",
             timestamp_granularities=["segment"],
         )

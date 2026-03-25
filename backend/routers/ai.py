@@ -18,7 +18,8 @@ router = APIRouter()
 # ── Transcription ─────────────────────────────────────────────────────────────
 
 class TranscribeRequest(BaseModel):
-    audio_path: str   # path under /uploads/audio/
+    audio_path: str            # path under /uploads/audio/
+    language: Optional[str] = None   # e.g. "vi", "en", "ja" — None = auto-detect
 
 
 @router.post("/transcribe")
@@ -27,10 +28,11 @@ async def transcribe(body: TranscribeRequest):
     Transcribe audio file → list of segments with timestamps.
     Uses local Whisper by default. Falls back to Whisper API if
     OPENAI_API_KEY is set and LOCAL_WHISPER=false in .env.
+    Passing language (e.g. "vi") greatly improves accuracy for non-English audio.
     """
     path = f"uploads/audio/{body.audio_path}" if not body.audio_path.startswith("uploads") else body.audio_path
     try:
-        segments = await transcribe_audio(path)
+        segments = await transcribe_audio(path, language=body.language)
         return {"segments": segments}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

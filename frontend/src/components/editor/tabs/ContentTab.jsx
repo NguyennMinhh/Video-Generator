@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useRef } from 'react'
 import { useEditorStore } from '../../../store/editorStore'
 import { api } from '../../../api/client'
 
@@ -10,11 +10,36 @@ export default function ContentTab() {
     images, subtitle_start,
   } = useEditorStore()
 
-  const [ytUrl,       setYtUrl]       = useState('')
-  const [loading,     setLoading]     = useState(null)  // 'youtube' | 'split' | 'translate'
-  const [error,       setError]       = useState(null)
-  const [source,      setSource]      = useState('manual')  // 'manual' | 'youtube'
-  const [doTranslate, setDoTranslate] = useState(false)
+  const [ytUrl,        setYtUrl]        = useState('')
+  const [loading,      setLoading]      = useState(null)  // 'youtube' | 'split' | 'translate' | 'audio'
+  const [error,        setError]        = useState(null)
+  const [source,       setSource]       = useState('manual')  // 'manual' | 'youtube' | 'audio'
+  const [doTranslate,  setDoTranslate]  = useState(false)
+  const [audioFile,    setAudioFile]    = useState(null)
+  const [audioLang,    setAudioLang]    = useState('vi')
+  const audioInputRef = useRef(null)
+
+  // ── Audio upload + transcribe ─────────────────────────────────────────────
+  const transcribeAudio = async () => {
+    if (!audioFile) return
+    setLoading('audio')
+    setError(null)
+    try {
+      const { path } = await api.upload('/media/audio', audioFile)
+      const { segments } = await api.post('/ai/transcribe', {
+        audio_path: path,
+        language: audioLang || null,
+      })
+      setSubtitles(segments)
+      setTranslations([])
+      setSource('audio')
+      if (doTranslate) await translateSegments(segments)
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setLoading(null)
+    }
+  }
 
   // ── YouTube import ────────────────────────────────────────────────────────
   const fetchYoutube = async () => {
@@ -90,6 +115,44 @@ export default function ContentTab() {
   return (
     <div className="space-y-4">
 
+      {/* ── Audio upload + transcribe ── */}
+      <div>
+        <label className="text-xs font-medium text-zinc-400 block mb-2">
+          Transcribe Audio
+        </label>
+        <div className="flex gap-2 mb-2">
+          <button
+            onClick={() => audioInputRef.current?.click()}
+            className="flex-1 bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-left truncate hover:border-zinc-500 transition-colors">
+            {audioFile ? audioFile.name : 'Choose audio file…'}
+          </button>
+          <select
+            value={audioLang}
+            onChange={(e) => setAudioLang(e.target.value)}
+            className="bg-zinc-800 border border-zinc-700 rounded-lg px-2 py-2 text-sm outline-none focus:border-violet-500">
+            <option value="vi">VI</option>
+            <option value="en">EN</option>
+            <option value="ja">JA</option>
+            <option value="zh">ZH</option>
+            <option value="ko">KO</option>
+            <option value="">Auto</option>
+          </select>
+          <button
+            onClick={transcribeAudio}
+            disabled={!audioFile || loading === 'audio'}
+            className="px-3 py-2 rounded-lg bg-zinc-700 hover:bg-zinc-600 text-sm disabled:opacity-50 whitespace-nowrap">
+            {loading === 'audio' ? 'Transcribing…' : 'Transcribe'}
+          </button>
+        </div>
+        <input
+          ref={audioInputRef}
+          type="file"
+          accept=".mp3,.wav,.ogg,.m4a"
+          className="hidden"
+          onChange={(e) => setAudioFile(e.target.files[0] ?? null)}
+        />
+      </div>
+
       {/* ── YouTube import ── */}
       <div>
         <label className="text-xs font-medium text-zinc-400 block mb-2">
@@ -112,9 +175,9 @@ export default function ContentTab() {
       <div>
         <div className="flex items-center justify-between mb-2">
           <label className="text-xs font-medium text-zinc-400">Story Content</label>
-          {source === 'youtube' && (
+          {(source === 'youtube' || source === 'audio') && (
             <span className="text-[10px] px-2 py-0.5 bg-zinc-700 rounded-full text-zinc-400">
-              from YouTube
+              from {source === 'youtube' ? 'YouTube' : 'audio'}
             </span>
           )}
         </div>
@@ -134,7 +197,7 @@ export default function ContentTab() {
           className="w-4 h-4 accent-violet-500 rounded"
         />
         <span className="text-sm text-zinc-300">Translate to Vietnamese (EN → VI)</span>
-        {source === 'youtube' && (
+        {(source === 'youtube' || source === 'audio') && (
           <span className="text-[10px] text-violet-400">recommended</span>
         )}
       </label>

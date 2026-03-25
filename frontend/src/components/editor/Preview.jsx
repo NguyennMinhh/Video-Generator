@@ -4,9 +4,12 @@ import { staticUrl } from '../../api/client'
 
 export default function Preview() {
   const {
-    images, title, subtitles, subtitle_style, subtitle_position,
+    images, title, subtitles, subtitle_style, subtitle_position, subtitle_font_size,
+    show_subtitles,
     overlay_effects, audio, orientation, currentTime, setCurrentTime,
     isPlaying, setIsPlaying,
+    transcript_timestamp_interval,
+    manual_duration, setManualDuration,
   } = useEditorStore()
 
   const canvasRef  = useRef(null)
@@ -16,16 +19,24 @@ export default function Preview() {
   const sfxRefs    = useRef({})   // { [sfx.id]: HTMLAudioElement }
   const sfxFiredAt = useRef({})   // track last fired time to avoid double-trigger
 
-  const totalDuration = images.reduce((s, i) => s + (i.duration_seconds || 5), 0)
+  // Priority: manual override → TTS audio → last subtitle end → last image start+10 → 30s
+  const totalDuration = (() => {
+    if (manual_duration)                return manual_duration
+    if (audio.tts?.duration_seconds)    return audio.tts.duration_seconds
+    if (subtitles.length)               return subtitles[subtitles.length - 1].end
+    if (images.length)                  return Math.max(...images.map((i) => i.start_time ?? 0)) + 10
+    return 30
+  })()
 
-  // ── Active image at currentTime ─────────────────────────────────────────
+  // ── Active image at currentTime (images sorted by start_time) ─────────────
   const activeImage = (() => {
-    let elapsed = 0
+    if (!images.length) return null
+    let active = images[0]
     for (const img of images) {
-      elapsed += img.duration_seconds || 5
-      if (currentTime < elapsed) return img
+      if ((img.start_time ?? 0) <= currentTime) active = img
+      else break
     }
-    return images[images.length - 1] ?? null
+    return active
   })()
 
   // ── Active subtitle ─────────────────────────────────────────────────────
@@ -131,13 +142,13 @@ export default function Preview() {
     if (title.text && currentTime >= title.start && currentTime <= title.end) {
       drawTitle(ctx, title, canvas.width, canvas.height)
     }
-    if (activeSub) {
-      drawSubtitle(ctx, activeSub.text, subtitle_style, subtitle_position, canvas.width, canvas.height)
+    if (activeSub && show_subtitles) {
+      drawSubtitle(ctx, activeSub.text, subtitle_style, subtitle_position, canvas.width, canvas.height, subtitle_font_size)
     }
     if (overlay_effects.vignette) {
       drawVignette(ctx, canvas.width, canvas.height)
     }
-  }, [currentTime, title, activeSub, subtitle_style, subtitle_position, overlay_effects])
+  }, [currentTime, title, activeSub, subtitle_style, subtitle_position, subtitle_font_size, show_subtitles, overlay_effects])
 
   const togglePlay = () => {
     if (currentTime >= totalDuration) {
@@ -154,46 +165,122 @@ export default function Preview() {
   const previewW = orientation === 'vertical' ? 270 : 480
   const previewH = orientation === 'vertical' ? 480 : 270
 
+  // ── Transcript: compute which segments show their timemark ─────────────────
+  const transcriptLines = (() => {
+    if (!subtitles.length) return []
+    let lastShown = -Infinity
+    return subtitles.map((seg) => {
+      const show = transcript_timestamp_interval === 0 || seg.start - lastShown >= transcript_timestamp_interval
+      if (show) lastShown = seg.start
+      return { seg, showMark: show }
+    })
+  })()
+
   return (
-    <div className="flex flex-col items-center gap-4">
-      {/* Video frame */}
-      <div className="relative rounded-2xl overflow-hidden shadow-2xl border border-zinc-700"
-        style={{ width: previewW, height: previewH }}>
-        {activeImage
-          ? <img src={staticUrl(activeImage.url)} alt=""
-              className="absolute inset-0 w-full h-full object-cover" />
-          : <div className="absolute inset-0 bg-zinc-800 flex items-center justify-center text-zinc-600 text-sm">
-              Add images to preview
+    <div className="flex items-start gap-4">
+
+      {/* ── Transcript panel — left of video, editor only ── */}
+      {subtitles.length > 0 && (
+        <div
+          className="flex flex-col bg-zinc-900 rounded-xl border border-zinc-700 flex-shrink-0"
+          style={{ width: 480, height: previewH }}>
+          {/* Header: title + live timer */}
+          <div className="px-4 pt-3 pb-2 border-b border-zinc-800 flex-shrink-0 flex items-center justify-between">
+            <div>
+              <span className="text-sm font-semibold text-zinc-200 block">Transcript</span>
+              <span className="text-[10px] text-zinc-500">Highlighted = currently playing</span>
             </div>
-        }
-        <canvas ref={canvasRef} width={previewW} height={previewH}
-          className="absolute inset-0 w-full h-full" />
-      </div>
-
-      {/* Controls */}
-      <div className="flex items-center gap-3 w-full" style={{ maxWidth: previewW }}>
-        <button onClick={togglePlay}
-          className="w-8 h-8 flex items-center justify-center rounded-full bg-zinc-700 hover:bg-violet-600 transition-colors text-sm flex-shrink-0">
-          {isPlaying ? '⏸' : '▶'}
-        </button>
-        <input type="range" min={0} max={totalDuration || 1} step={0.1}
-          value={safeTime}
-          onChange={(e) => { setIsPlaying(false); setCurrentTime(Number(e.target.value)) }}
-          className="flex-1 accent-violet-500 h-1.5"
-        />
-        <span className="text-xs text-zinc-500 flex-shrink-0">
-          {safeTime.toFixed(1)}s / {totalDuration.toFixed(1)}s
-        </span>
-      </div>
-
-      {/* Volume indicators */}
-      {(audio.bgm || audio.tts || audio.sfx?.length > 0) && (
-        <div className="flex gap-3 text-[10px] text-zinc-600" style={{ maxWidth: previewW }}>
-          {audio.bgm && <span>♪ BGM {Math.round((audio.bgm.volume ?? 0.3) * 100)}%</span>}
-          {audio.tts && <span>🎙 Voice {Math.round((audio.tts.volume ?? 1) * 100)}%</span>}
-          {audio.sfx?.length > 0 && <span>🔊 {audio.sfx.length} SFX</span>}
+            <div className="text-right">
+              <span className="text-lg font-mono font-bold text-violet-400 block">
+                {formatMilliTime(safeTime)}
+              </span>
+              <span className="text-[10px] text-zinc-600 font-mono">
+                / {formatMilliTime(totalDuration)}
+              </span>
+            </div>
+          </div>
+          {/* Segment lines */}
+          <div className="overflow-y-auto flex-1 px-4 py-3 space-y-2">
+            {transcriptLines.map(({ seg, showMark }) => (
+              <div key={seg.id}
+                className={`leading-snug ${
+                  activeSub?.id === seg.id ? 'text-violet-300' : 'text-zinc-400'
+                }`}>
+                {showMark && (
+                  <span className="text-violet-500 font-mono block text-xs font-semibold mb-0.5">
+                    {formatTimemark(seg.start)}
+                  </span>
+                )}
+                <span className="text-sm">{seg.text}</span>
+              </div>
+            ))}
+          </div>
         </div>
       )}
+
+      {/* ── Video + controls — right column ── */}
+      <div className="flex flex-col items-center gap-4">
+        {/* Video frame */}
+        <div className="relative rounded-2xl overflow-hidden shadow-2xl border border-zinc-700"
+          style={{ width: previewW, height: previewH }}>
+          {activeImage
+            ? <img src={staticUrl(activeImage.url)} alt=""
+                className="absolute inset-0 w-full h-full object-cover" />
+            : <div className="absolute inset-0 bg-zinc-800 flex items-center justify-center text-zinc-600 text-sm">
+                Add images to preview
+              </div>
+          }
+          <canvas ref={canvasRef} width={previewW} height={previewH}
+            className="absolute inset-0 w-full h-full" />
+        </div>
+
+        {/* Controls */}
+        <div className="flex items-center gap-3 w-full" style={{ maxWidth: previewW }}>
+          <button onClick={togglePlay}
+            className="w-8 h-8 flex items-center justify-center rounded-full bg-zinc-700 hover:bg-violet-600 transition-colors text-sm flex-shrink-0">
+            {isPlaying ? '⏸' : '▶'}
+          </button>
+          <input type="range" min={0} max={totalDuration || 1} step={0.1}
+            value={safeTime}
+            onChange={(e) => { setIsPlaying(false); setCurrentTime(Number(e.target.value)) }}
+            className="flex-1 accent-violet-500 h-1.5"
+          />
+          <span className="text-xs text-zinc-500 flex-shrink-0">{safeTime.toFixed(1)}s</span>
+        </div>
+
+        {/* Duration row */}
+        <div className="flex items-center gap-2 w-full" style={{ maxWidth: previewW }}>
+          <span className="text-[10px] text-zinc-600 flex-shrink-0">Duration</span>
+          <input
+            type="number" min={1} step={1}
+            value={manual_duration ?? totalDuration.toFixed(1)}
+            onChange={(e) => setManualDuration(e.target.value ? Number(e.target.value) : null)}
+            className="w-20 bg-zinc-800 border border-zinc-700 rounded px-2 py-1 text-xs text-center outline-none focus:border-violet-500"
+          />
+          <span className="text-[10px] text-zinc-600">s</span>
+          {manual_duration && (
+            <button
+              onClick={() => setManualDuration(null)}
+              className="text-[10px] text-zinc-500 hover:text-violet-400 ml-1">
+              reset to auto
+            </button>
+          )}
+          {!manual_duration && (
+            <span className="text-[10px] text-zinc-600 italic">
+              {audio.tts?.duration_seconds ? 'from audio' : subtitles.length ? 'from transcript' : 'default'}
+            </span>
+          )}
+        </div>
+
+        {/* Volume indicators */}
+        {(audio.bgm || audio.tts || audio.sfx?.length > 0) && (
+          <div className="flex gap-3 text-[10px] text-zinc-600" style={{ maxWidth: previewW }}>
+            {audio.bgm && <span>♪ BGM {Math.round((audio.bgm.volume ?? 0.3) * 100)}%</span>}
+            {audio.tts && <span>🎙 Voice {Math.round((audio.tts.volume ?? 1) * 100)}%</span>}
+            {audio.sfx?.length > 0 && <span>🔊 {audio.sfx.length} SFX</span>}
+          </div>
+        )}
+      </div>
 
       {/* Hidden audio elements */}
       {audio.bgm?.url && (
@@ -219,24 +306,44 @@ export default function Preview() {
 }
 
 
+// ── Time helpers (editor UI only) ────────────────────────────────────────────
+
+function formatTimemark(seconds) {
+  const s = Math.floor(seconds)
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+}
+
+function formatMilliTime(seconds) {
+  const totalMs = Math.round((seconds ?? 0) * 1000)
+  const ms  = totalMs % 1000
+  const s   = Math.floor(totalMs / 1000) % 60
+  const m   = Math.floor(totalMs / 60000)
+  return `${m}:${String(s).padStart(2, '0')}.${String(ms).padStart(3, '0')}`
+}
+
 // ── Canvas drawing helpers ────────────────────────────────────────────────────
 
 function drawTitle(ctx, title, w, h) {
   ctx.save()
-  const yMap = { top: h * 0.1, center: h * 0.5, bottom: h * 0.85 }
-  const y    = yMap[title.position] ?? h * 0.5
-  ctx.font         = 'bold 36px sans-serif'
-  ctx.textAlign    = 'center'
+  const fontSize = title.font_size ?? 36
+  const yMap     = { top: h * 0.1, center: h * 0.5, bottom: h * 0.85 }
+  const x        = title.x != null ? title.x : w / 2
+  const y        = title.y != null ? title.y : (yMap[title.position] ?? h * 0.5)
+  const half     = fontSize / 2
+
+  ctx.font         = `bold ${fontSize}px sans-serif`
+  ctx.textAlign    = title.x != null ? 'left' : 'center'
   ctx.textBaseline = 'middle'
 
   if (title.style === 'bold_dark') {
     const metrics = ctx.measureText(title.text)
+    const rx = title.x != null ? x - 12 : x - metrics.width / 2 - 12
     ctx.fillStyle = 'rgba(0,0,0,0.6)'
-    ctx.fillRect(w / 2 - metrics.width / 2 - 12, y - 24, metrics.width + 24, 48)
+    ctx.fillRect(rx, y - half - 4, metrics.width + 24, fontSize + 8)
     ctx.fillStyle = 'white'
   } else if (title.style === 'highlight') {
     ctx.fillStyle = '#FBBF24'
-    ctx.fillText(title.text, w / 2, y)
+    ctx.fillText(title.text, x, y)
     ctx.restore()
     return
   } else {
@@ -244,21 +351,22 @@ function drawTitle(ctx, title, w, h) {
     ctx.shadowBlur  = 8
     ctx.fillStyle   = 'white'
   }
-  ctx.fillText(title.text, w / 2, y)
+  ctx.fillText(title.text, x, y)
   ctx.restore()
 }
 
-function drawSubtitle(ctx, text, style, position, w, h) {
+function drawSubtitle(ctx, text, style, position, w, h, fontSize = 22) {
   ctx.save()
-  const y = position === 'top' ? h * 0.08 : h * 0.88
-  ctx.font         = 'bold 22px sans-serif'
+  const y    = position === 'top' ? h * 0.08 : h * 0.88
+  const half = fontSize / 2
+  ctx.font         = `bold ${fontSize}px sans-serif`
   ctx.textAlign    = 'center'
   ctx.textBaseline = 'middle'
 
   if (style === 'netflix') {
     const m = ctx.measureText(text)
     ctx.fillStyle = 'rgba(0,0,0,0.5)'
-    ctx.fillRect(w / 2 - m.width / 2 - 8, y - 16, m.width + 16, 32)
+    ctx.fillRect(w / 2 - m.width / 2 - 8, y - half - 4, m.width + 16, fontSize + 8)
     ctx.fillStyle = 'white'
   } else if (style === 'bold_pop') {
     ctx.strokeStyle = 'black'

@@ -15,7 +15,7 @@ const DEFAULT_STATE = {
   saved:       true,
 
   // ── Images ──────────────────────────────────────────────────────────────────
-  // [{ id, file_id, url, path, filename, duration_seconds, motion_effect, filter_effect }]
+  // [{ id, file_id, url, path, filename, start_time, motion_effect, filter_effect }]
   images: [],
 
   // ── Transition ──────────────────────────────────────────────────────────────
@@ -24,20 +24,26 @@ const DEFAULT_STATE = {
 
   // ── Title ───────────────────────────────────────────────────────────────────
   title: {
-    text:     '',
-    start:    0,
-    end:      3,
-    style:    'simple',    // simple | bold_dark | elegant | highlight | cinematic
-    position: 'center',    // top | center | bottom
+    text:      '',
+    start:     0,
+    end:       3,
+    style:     'simple',    // simple | bold_dark | elegant | highlight | cinematic
+    position:  'center',    // top | center | bottom
+    font_size: 36,          // px
+    x:         null,        // null = auto-centered; number = absolute canvas px
+    y:         null,        // null = auto by position; number = absolute canvas px
   },
 
   // ── Subtitles ───────────────────────────────────────────────────────────────
   // [{ id, start, end, text, vi_text }]
-  subtitles:         [],
-  subtitle_style:    'classic',   // classic | netflix | bold_pop | minimal
-  subtitle_position: 'bottom',    // top | bottom
-  subtitle_start:    3,           // seconds — skip title period
-  subtitle_end:      null,        // null = video end
+  subtitles:                    [],
+  subtitle_style:               'classic',   // classic | netflix | bold_pop | minimal
+  subtitle_position:            'bottom',    // top | bottom
+  subtitle_start:               3,           // seconds — skip title period
+  subtitle_end:                 null,        // null = video end
+  subtitle_font_size:           22,          // px — canvas font size for subtitles
+  show_subtitles:               true,        // show/hide subtitle overlay on video
+  transcript_timestamp_interval: 5,          // seconds between timestamp marks in transcript panel
 
   // ── Audio ────────────────────────────────────────────────────────────────────
   audio: {
@@ -59,6 +65,9 @@ const DEFAULT_STATE = {
   transcript:      [],   // raw segments from Whisper/YouTube [{id,start,end,text}]
   translations:    [],   // [{id, vi_text}]
 
+  // ── Manual duration override ─────────────────────────────────────────────────
+  manual_duration: null,   // seconds — null = auto-computed from audio/subtitles
+
   // ── UI state (not persisted) ─────────────────────────────────────────────────
   currentTime:     0,
   isPlaying:       false,
@@ -73,6 +82,18 @@ export const useEditorStore = create((set, get) => ({
   loadProject: async (projectId) => {
     const project = await api.get(`/projects/${projectId}`)
     const spec    = project.spec_json ? JSON.parse(project.spec_json) : {}
+
+    // Migrate old image model: duration_seconds → start_time
+    if (spec.images?.length) {
+      let elapsed = 0
+      spec.images = spec.images.map((img) => {
+        if (img.start_time != null) { elapsed = img.start_time; return img }
+        const migrated = { ...img, start_time: elapsed }
+        elapsed += img.duration_seconds ?? 5
+        return migrated
+      })
+    }
+
     set({
       projectId:   project.id,
       projectName: project.name,
@@ -97,10 +118,14 @@ export const useEditorStore = create((set, get) => ({
   },
 
   // ── Images ──────────────────────────────────────────────────────────────────
-  addImage: (img) => set((s) => ({
-    images: [...s.images, { ...img, motion_effect: 'none', filter_effect: 'normal', duration_seconds: 5 }],
-    saved:  false,
-  })),
+  addImage: (img) => set((s) => {
+    const last       = s.images[s.images.length - 1]
+    const start_time = last != null ? (last.start_time ?? 0) + 5 : 0
+    return {
+      images: [...s.images, { ...img, motion_effect: 'none', filter_effect: 'normal', start_time }],
+      saved:  false,
+    }
+  }),
 
   removeImage: (id) => set((s) => ({
     images: s.images.filter((i) => i.id !== id),
@@ -116,7 +141,11 @@ export const useEditorStore = create((set, get) => ({
 
   totalDuration: () => {
     const s = get()
-    return s.images.reduce((sum, i) => sum + (i.duration_seconds || 5), 0)
+    if (s.manual_duration)              return s.manual_duration
+    if (s.audio.tts?.duration_seconds)  return s.audio.tts.duration_seconds
+    if (s.subtitles.length)             return s.subtitles[s.subtitles.length - 1].end
+    if (s.images.length)                return Math.max(...s.images.map((i) => i.start_time ?? 0)) + 10
+    return 30
   },
 
   // ── Transition ──────────────────────────────────────────────────────────────
@@ -126,10 +155,13 @@ export const useEditorStore = create((set, get) => ({
   setTitle: (patch) => set((s) => ({ title: { ...s.title, ...patch }, saved: false })),
 
   // ── Subtitles ───────────────────────────────────────────────────────────────
-  setSubtitles: (subtitles)       => set({ subtitles, saved: false }),
-  setSubtitleStyle: (style)       => set({ subtitle_style: style, saved: false }),
-  setSubtitlePosition: (pos)      => set({ subtitle_position: pos, saved: false }),
-  setSubtitleWindow: (start, end) => set({ subtitle_start: start, subtitle_end: end, saved: false }),
+  setSubtitles: (subtitles)                    => set({ subtitles, saved: false }),
+  setSubtitleStyle: (style)                    => set({ subtitle_style: style, saved: false }),
+  setSubtitlePosition: (pos)                   => set({ subtitle_position: pos, saved: false }),
+  setSubtitleWindow: (start, end)              => set({ subtitle_start: start, subtitle_end: end, saved: false }),
+  setSubtitleFontSize: (size)                  => set({ subtitle_font_size: size, saved: false }),
+  setShowSubtitles: (v)                        => set({ show_subtitles: v, saved: false }),
+  setTranscriptTimestampInterval: (v)          => set({ transcript_timestamp_interval: v, saved: false }),
   updateSubtitle: (id, patch)     => set((s) => ({
     subtitles: s.subtitles.map((seg) => seg.id === id ? { ...seg, ...patch } : seg),
     saved: false,
@@ -164,6 +196,8 @@ export const useEditorStore = create((set, get) => ({
   setTranscript:    (transcript)   => set({ transcript, saved: false }),
   setTranslations:  (translations) => set({ translations, saved: false }),
 
+  setManualDuration: (v) => set({ manual_duration: v, saved: false }),
+
   // ── UI ────────────────────────────────────────────────────────────────────────
   setCurrentTime:     (t)   => set({ currentTime: t }),
   setIsPlaying:       (v)   => set({ isPlaying: v }),
@@ -179,15 +213,19 @@ export const useEditorStore = create((set, get) => ({
 function _extractSpec(s) {
   return {
     orientation:       s.orientation,
+    manual_duration:   s.manual_duration,
     images:            s.images,
     transition:        s.transition,
     transition_duration: s.transition_duration,
     title:             s.title,
     subtitles:         s.subtitles,
-    subtitle_style:    s.subtitle_style,
-    subtitle_position: s.subtitle_position,
-    subtitle_start:    s.subtitle_start,
-    subtitle_end:      s.subtitle_end,
+    subtitle_style:                s.subtitle_style,
+    subtitle_position:             s.subtitle_position,
+    subtitle_start:                s.subtitle_start,
+    subtitle_end:                  s.subtitle_end,
+    subtitle_font_size:            s.subtitle_font_size,
+    show_subtitles:                s.show_subtitles,
+    transcript_timestamp_interval: s.transcript_timestamp_interval,
     audio:             s.audio,
     overlay_effects:   s.overlay_effects,
     content_text:      s.content_text,
