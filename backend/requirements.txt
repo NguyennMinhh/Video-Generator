@@ -1,0 +1,16 @@
+fastapi==0.115.0
+python-dotenv==1.0.1
+uvicorn[standard]==0.30.6
+sqlalchemy==2.0.35
+python-multipart==0.0.12
+anthropic==0.36.0
+google-generativeai==0.8.3
+openai==1.51.0
+youtube-transcript-api==0.6.2
+ffmpeg-python==0.2.0
+requests==2.32.3
+
+# Optional — install only what you need:
+# openai-whisper       (local transcription, no API key)
+# mutagen              (audio duration detection for TTS)
+# python-dotenv        (load .env automatically)
