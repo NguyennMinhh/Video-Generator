@@ -55,21 +55,21 @@ export default function SubtitlesTab() {
     <div className="space-y-5">
 
       {/* Show subtitles on video */}
-      <label className="flex items-center justify-between cursor-pointer select-none">
+      <div
+        className="flex items-center justify-between cursor-pointer select-none"
+        onClick={() => setShowSubtitles(!show_subtitles)}>
         <div>
           <span className="text-xs font-medium text-zinc-300 block">Show subtitles on video</span>
           <span className="text-[10px] text-zinc-600">Toggle subtitle overlay on the preview</span>
         </div>
-        <button
-          onClick={() => setShowSubtitles(!show_subtitles)}
-          className={`relative w-10 h-5 rounded-full transition-colors flex-shrink-0 ${
-            show_subtitles ? 'bg-violet-600' : 'bg-zinc-700'
-          }`}>
-          <span className={`absolute top-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform ${
-            show_subtitles ? 'translate-x-5' : 'translate-x-0.5'
+        <div className={`relative w-11 h-6 rounded-full flex-shrink-0 ml-3 transition-colors ${
+          show_subtitles ? 'bg-violet-600' : 'bg-zinc-700'
+        }`}>
+          <span className={`absolute top-1 w-4 h-4 bg-white rounded-full shadow transition-all duration-200 ${
+            show_subtitles ? 'left-[26px]' : 'left-1'
           }`} />
-        </button>
-      </label>
+        </div>
+      </div>
 
       {/* Transcript timestamp interval */}
       <div>

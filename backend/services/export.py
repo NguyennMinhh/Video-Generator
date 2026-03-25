@@ -342,21 +342,50 @@ def _subtitle_filter(seg: dict, style: str, pos: str, w: int, h: int) -> str:
 
 def _apply_overlays(spec: dict, video: Path, tmp: Path) -> Path:
     effects = spec.get("overlay_effects", {})
-    active  = [k for k, v in effects.items() if v]
+    # Ignore intensity keys — only boolean-flag keys count as "active"
+    active = [k for k, v in effects.items() if v and not k.endswith("_intensity")]
     if not active:
         return video
 
-    out = tmp / "with_overlays.mp4"
+    out      = tmp / "with_overlays.mp4"
     vf_parts = []
 
     if effects.get("vignette"):
-        vf_parts.append("vignette=PI/4")
-    if effects.get("film_grain"):
-        vf_parts.append("noise=alls=8:allf=t")
-    if effects.get("light_leak"):
-        vf_parts.append("curves=r='0 0 0.5 0.8 1 1':g='0 0 0.5 0.7 1 1':enable='lte(t,1.5)'")
+        intensity = float(effects.get("vignette_intensity", 0.6))
+        angle     = 0.2 + intensity * 0.6   # PI/4 ≈ 0.78; scale with intensity
+        vf_parts.append(f"vignette={angle}")
 
-    vf = ",".join(vf_parts)
+    if effects.get("film_grain"):
+        intensity = float(effects.get("film_grain_intensity", 0.4))
+        strength  = max(1, int(intensity * 25))
+        vf_parts.append(f"noise=alls={strength}:allf=t")
+
+    if effects.get("light_leak"):
+        intensity = float(effects.get("light_leak_intensity", 0.5))
+        hi        = round(0.5 + intensity * 0.4, 2)
+        dur       = round(0.8 + intensity * 1.2, 1)
+        vf_parts.append(
+            f"curves=r='0 0 0.5 {hi} 1 1':g='0 0 0.5 {round(hi - 0.05, 2)} 1 1'"
+            f":enable='lte(t,{dur})'"
+        )
+
+    if effects.get("wave"):
+        intensity = float(effects.get("wave_intensity", 0.5))
+        amp       = max(1, int(intensity * 14))
+        freq      = 40
+        # clip() prevents out-of-bounds coordinate access in geq
+        expr      = f"clip(X+{amp}*sin(2*3.14159*Y/{freq}),0,W-1)"
+        vf_parts.append(
+            f"geq="
+            f"lum_expr='lum({expr},Y)':"
+            f"cb_expr='cb({expr},Y)':"
+            f"cr_expr='cr({expr},Y)'"
+        )
+
+    if not vf_parts:
+        return video
+
+    vf  = ",".join(vf_parts)
     cmd = ["ffmpeg", "-y", "-i", str(video), "-vf", vf, "-c:a", "copy", str(out)]
     _run(cmd)
     return out

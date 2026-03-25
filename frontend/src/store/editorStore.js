@@ -55,9 +55,14 @@ const DEFAULT_STATE = {
 
   // ── Overlay effects ──────────────────────────────────────────────────────────
   overlay_effects: {
-    vignette:    false,
-    film_grain:  false,
-    light_leak:  false,
+    vignette:              false,
+    vignette_intensity:    0.6,
+    film_grain:            false,
+    film_grain_intensity:  0.4,
+    light_leak:            false,
+    light_leak_intensity:  0.5,
+    wave:                  false,
+    wave_intensity:        0.5,
   },
 
   // ── Content / transcript ─────────────────────────────────────────────────────
@@ -149,7 +154,8 @@ export const useEditorStore = create((set, get) => ({
   },
 
   // ── Transition ──────────────────────────────────────────────────────────────
-  setTransition: (t) => set({ transition: t, saved: false }),
+  setTransition:         (t) => set({ transition: t, saved: false }),
+  setTransitionDuration: (d) => set({ transition_duration: d, saved: false }),
 
   // ── Title ───────────────────────────────────────────────────────────────────
   setTitle: (patch) => set((s) => ({ title: { ...s.title, ...patch }, saved: false })),
@@ -188,6 +194,10 @@ export const useEditorStore = create((set, get) => ({
   // ── Overlay effects ──────────────────────────────────────────────────────────
   toggleOverlayEffect: (key) => set((s) => ({
     overlay_effects: { ...s.overlay_effects, [key]: !s.overlay_effects[key] },
+    saved: false,
+  })),
+  setOverlayIntensity: (key, v) => set((s) => ({
+    overlay_effects: { ...s.overlay_effects, [`${key}_intensity`]: v },
     saved: false,
   })),
 
