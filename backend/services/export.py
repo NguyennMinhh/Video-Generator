@@ -76,12 +76,12 @@ def render_video(spec_json: str, output_name: str, on_progress: Callable[[int], 
 
 def _build_slideshow(spec: dict, w: int, h: int, tmp: Path) -> Path:
     images     = spec.get("images", [])
-    transition = spec.get("transition", "fade")
-    t_dur      = spec.get("transition_duration", 0.5)
-    out        = tmp / "slideshow.mp4"
-
     if not images:
         raise ValueError("No images provided")
+    transition = spec.get("transition", "fade")
+    durations = [max(0.5, float(img.get("duration_seconds", 5))) for img in images]
+    t_dur = min(max(0.05, float(spec.get("transition_duration", 0.5))), min(durations) / 2)
+    out        = tmp / "slideshow.mp4"
 
     # Build concat filter
     inputs  = []
@@ -90,11 +90,11 @@ def _build_slideshow(spec: dict, w: int, h: int, tmp: Path) -> Path:
 
     for i, img in enumerate(images):
         path = img["path"] if img["path"].startswith("/") else str(UPLOADS_DIR / "images" / Path(img["path"]).name)
-        dur  = float(img.get("duration_seconds", 5))
+        dur  = durations[i] + (t_dur if i > 0 and transition != "cut" else 0)
         motion = img.get("motion_effect", "none")
         filt   = img.get("filter_effect", "normal")
 
-        inputs += ["-loop", "1", "-t", str(dur), "-i", path]
+        inputs += ["-loop", "1", "-framerate", "25", "-t", str(dur), "-i", path]
 
         # Scale + crop to exact resolution
         vf = f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}"
@@ -106,17 +106,33 @@ def _build_slideshow(spec: dict, w: int, h: int, tmp: Path) -> Path:
         vf += _color_filter(filt)
 
         label = f"[v{i}]"
-        filters.append(f"[{i}:v]{vf}{label}")
+        filters.append(f"[{i}:v]{vf},fps=25,format=yuv420p,setsar=1,settb=AVTB{label}")
         last = label
 
     # Concatenate with transitions
     if len(images) == 1:
         concat_filter = f"{last}null[outv]"
-    else:
+    elif transition == "cut":
         concat_parts = "".join(f"[v{i}]" for i in range(len(images)))
         concat_filter = f"{concat_parts}concat=n={len(images)}:v=1:a=0[outv]"
+    else:
+        kind = {
+            "fade": "fade",
+            "slide_left": "slideleft",
+            "slide_up": "slideup",
+            "zoom_blend": "zoomin",
+        }.get(transition, "fade")
+        previous = "[v0]"
+        for i in range(1, len(images)):
+            label = "[outv]" if i == len(images) - 1 else f"[x{i}]"
+            offset = sum(durations[:i]) - t_dur
+            filters.append(
+                f"{previous}[v{i}]xfade=transition={kind}:duration={t_dur}:offset={offset}{label}"
+            )
+            previous = label
+        concat_filter = ""
 
-    filter_complex = ";".join(filters) + ";" + concat_filter
+    filter_complex = ";".join(filters + ([concat_filter] if concat_filter else []))
 
     cmd = ["ffmpeg", "-y"] + inputs + [
         "-filter_complex", filter_complex,
@@ -129,20 +145,21 @@ def _build_slideshow(spec: dict, w: int, h: int, tmp: Path) -> Path:
 
 
 def _motion_filter(effect: str, dur: float, w: int, h: int) -> str:
+    frames = max(1, int(dur * 25))
     if effect == "zoom_in":
-        return f",zoompan=z='min(zoom+0.0015,1.5)':d={int(dur*25)}:s={w}x{h}"
+        return f",zoompan=z='min(zoom+0.0015,1.5)':d=1:s={w}x{h}:fps=25"
     if effect == "zoom_out":
-        return f",zoompan=z='if(lte(zoom,1.0),1.5,max(1.001,zoom-0.0015))':d={int(dur*25)}:s={w}x{h}"
+        return f",zoompan=z='if(lte(zoom,1.0),1.5,max(1.001,zoom-0.0015))':d=1:s={w}x{h}:fps=25"
     if effect == "pan_left":
-        return f",zoompan=z=1.1:x='iw/2-(iw/zoom/2)+((iw/zoom)*0.1*on/{int(dur*25)})':d={int(dur*25)}:s={w}x{h}"
+        return f",zoompan=z=1.1:x='iw/2-(iw/zoom/2)+((iw/zoom)*0.1*on/{frames})':d=1:s={w}x{h}:fps=25"
     if effect == "pan_right":
-        return f",zoompan=z=1.1:x='iw/2-(iw/zoom/2)-((iw/zoom)*0.1*on/{int(dur*25)})':d={int(dur*25)}:s={w}x{h}"
+        return f",zoompan=z=1.1:x='iw/2-(iw/zoom/2)-((iw/zoom)*0.1*on/{frames})':d=1:s={w}x{h}:fps=25"
     if effect == "pan_up":
-        return f",zoompan=z=1.1:y='ih/2-(ih/zoom/2)+((ih/zoom)*0.1*on/{int(dur*25)})':d={int(dur*25)}:s={w}x{h}"
+        return f",zoompan=z=1.1:y='ih/2-(ih/zoom/2)+((ih/zoom)*0.1*on/{frames})':d=1:s={w}x{h}:fps=25"
     if effect == "ken_burns":
-        return f",zoompan=z='min(zoom+0.001,1.3)':x='iw/2-(iw/zoom/2)+((iw/zoom)*0.05*on/{int(dur*25)})':d={int(dur*25)}:s={w}x{h}"
+        return f",zoompan=z='min(zoom+0.001,1.3)':x='iw/2-(iw/zoom/2)+((iw/zoom)*0.05*on/{frames})':d=1:s={w}x{h}:fps=25"
     if effect == "pulse":
-        return f",zoompan=z='1+0.05*sin(on/{int(dur*25)}*2*3.14159)':d={int(dur*25)}:s={w}x{h}"
+        return f",zoompan=z='1+0.05*sin(on/{frames}*2*3.14159)':d=1:s={w}x{h}:fps=25"
     return ""   # none / static
 
 
@@ -166,12 +183,11 @@ def _mix_audio(spec: dict, video: Path, tmp: Path) -> Path:
     out        = tmp / "with_audio.mp4"
 
     inputs  = ["-i", str(video)]
-    filters = ["[0:a]volume=0[silent]"]   # placeholder if no original audio
+    filters = []
     amix_inputs = []
 
     idx = 1
-    orig_vol = audio_spec.get("original_volume", 1.0)
-    # Video may have no audio — handled gracefully
+    # The image slideshow has no audio stream; only supplied tracks are mixed.
 
     bgm = audio_spec.get("bgm")
     if bgm and bgm.get("path"):
@@ -199,7 +215,7 @@ def _mix_audio(spec: dict, video: Path, tmp: Path) -> Path:
         inputs  += ["-i", sfx_path]
         vol      = sfx.get("volume", 1.0)
         label    = f"sfx{idx}"
-        filters.append(f"[{idx}:a]adelay={delay_ms}|{delay_ms},volume={vol}[{label}]")
+        filters.append(f"[{idx}:a]adelay={delay_ms}:all=1,volume={vol}[{label}]")
         amix_inputs.append(f"[{label}]")
         idx += 1
 
@@ -210,12 +226,17 @@ def _mix_audio(spec: dict, video: Path, tmp: Path) -> Path:
         return out
 
     n = len(amix_inputs)
-    filters.append(f"{''.join(amix_inputs)}amix=inputs={n}:normalize=0[aout]")
+    if n == 1:
+        filters.append(f"{amix_inputs[0]}anull[aout]")
+    else:
+        filters.append(f"{''.join(amix_inputs)}amix=inputs={n}:normalize=0[aout]")
+
+    duration = sum(max(0.5, float(img.get("duration_seconds", 5))) for img in spec.get("images", []))
 
     cmd = ["ffmpeg", "-y"] + inputs + [
         "-filter_complex", ";".join(filters),
         "-map", "0:v", "-map", "[aout]",
-        "-c:v", "copy", "-c:a", "aac", "-shortest",
+        "-c:v", "copy", "-c:a", "aac", "-t", str(duration),
         str(out)
     ]
     _run(cmd)
@@ -342,6 +363,7 @@ def _encode(source: Path, out: Path):
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
 def _run(cmd: list[str]):
+    cmd = [os.getenv("FFMPEG_BINARY", "ffmpeg"), *cmd[1:]]
     result = subprocess.run(cmd, capture_output=True, text=True)
     if result.returncode != 0:
         raise RuntimeError(f"FFmpeg error:\n{result.stderr[-2000:]}")
