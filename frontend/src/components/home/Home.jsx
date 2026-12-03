@@ -20,7 +20,7 @@ export default function Home({ onOpenProject, onOpenSettings }) {
 
   const createProject = async (templateId = null) => {
     const name    = `Untitled ${new Date().toLocaleDateString()}`
-    const project = await api.post('/projects', { name, orientation: 'vertical' })
+    const project = await api.post('/projects', { name, orientation: 'vertical', template_id: templateId })
     onOpenProject(project.id)
   }
 

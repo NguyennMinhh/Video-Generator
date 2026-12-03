@@ -2,6 +2,16 @@
 
 Local tool for creating short storytelling videos from images, story content, AI subtitles, and music.
 
+## Fast workflow
+
+1. Create a project and upload at least one image in **Images**.
+2. Paste a story in **Content**. Optionally enable EN→VI translation and narration generation (requires the corresponding API keys).
+3. Click **Auto-build from story + images**. The app splits the story into timed subtitles and fits the image durations to the story or generated narration. Review subtitle timing before export; the timing is estimated from word count, not word-level speech alignment.
+4. Preview and export the MP4. Export supports cut, fade, slide-left, slide-up, and zoom-blend transitions, plus music, voice, and timed sound effects.
+5. Click **Save template** to reuse the visual style, transition, and background music in a new project. Pick the template on the home screen, then supply fresh images and story text.
+
+The app also accepts a YouTube URL when that public video has a transcript. API features require your own keys. FFmpeg must be available on `PATH`, or set `FFMPEG_BINARY` to the executable path.
+
 ## Requirements
 
 - Python 3.10+
