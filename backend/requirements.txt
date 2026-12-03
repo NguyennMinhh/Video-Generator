@@ -9,8 +9,8 @@ openai==1.51.0
 youtube-transcript-api==0.6.2
 ffmpeg-python==0.2.0
 requests==2.32.3
+mutagen==1.47.0
 
 # Optional — install only what you need:
 # openai-whisper       (local transcription, no API key)
-# mutagen              (audio duration detection for TTS)
 # python-dotenv        (load .env automatically)
