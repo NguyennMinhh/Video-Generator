@@ -1,4 +1,4 @@
-# Shorts Generator
+# Video Generator
 
 A local web app for turning a written story into a short video. It can suggest a photo for each scene, build a first cut with timed subtitles, add narration and music, and render an MP4. You review the scenes and timing before export.
 
