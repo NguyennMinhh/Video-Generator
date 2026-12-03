@@ -14,8 +14,6 @@ from routers import projects, media, ai, export, settings, templates, tags
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
-    os.makedirs("uploads", exist_ok=True)
-    os.makedirs("exports", exist_ok=True)
     yield
 
 
@@ -29,6 +27,10 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# StaticFiles checks these paths before the lifespan hook runs.
+os.makedirs("uploads", exist_ok=True)
+os.makedirs("exports", exist_ok=True)
 
 # Serve uploaded files directly
 app.mount("/uploads", StaticFiles(directory="uploads"), name="uploads")
