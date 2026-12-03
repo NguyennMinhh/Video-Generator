@@ -5,6 +5,8 @@ Files are stored in /uploads/{type}/{uuid}_{original_name}
 from fastapi import APIRouter, UploadFile, File, HTTPException
 from pathlib import Path
 import shutil, uuid, mimetypes
+from pydantic import BaseModel
+from services.stock import StockError, search_photos, import_photo
 
 router = APIRouter()
 
@@ -45,6 +47,26 @@ async def upload_audio(file: UploadFile = File(...)):
     if ext not in ALLOWED_AUDIO:
         raise HTTPException(status_code=400, detail=f"Unsupported audio format: {ext}")
     return save_file(file, "audio")
+
+
+@router.get("/stock/search")
+def stock_search(q: str, orientation: str = "vertical"):
+    try:
+        return {"photos": search_photos(q, orientation)}
+    except StockError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc))
+
+
+class StockImportRequest(BaseModel):
+    photo_id: int
+
+
+@router.post("/stock/import")
+def stock_import(body: StockImportRequest):
+    try:
+        return import_photo(body.photo_id)
+    except StockError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc))
 
 
 ALLOWED_SUBFOLDERS = {"images", "audio", "tts"}

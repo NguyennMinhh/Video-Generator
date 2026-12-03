@@ -11,8 +11,30 @@ from services.transcribe import transcribe_audio
 from services.translate  import translate_segments
 from services.tts        import generate_tts
 from services.youtube    import fetch_youtube_transcript
+from services.storyboard import create_storyboard
 
 router = APIRouter()
+
+
+class StoryboardRequest(BaseModel):
+    text: str
+    scene_count: int = 6
+
+
+@router.post("/storyboard")
+async def storyboard(body: StoryboardRequest):
+    if not 4 <= body.scene_count <= 8:
+        raise HTTPException(status_code=400, detail="Scene count must be between 4 and 8")
+    if len(body.text.split()) < 20:
+        raise HTTPException(status_code=400, detail="Enter at least 20 words before generating scenes")
+    try:
+        return {"scenes": await create_storyboard(body.text, body.scene_count)}
+    except RuntimeError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+    except Exception:
+        raise HTTPException(status_code=502, detail="AI storyboard request failed. Check the configured provider and try again.")
 
 
 # ── Transcription ─────────────────────────────────────────────────────────────

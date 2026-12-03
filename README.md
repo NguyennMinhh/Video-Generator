@@ -10,6 +10,12 @@ Local tool for creating short storytelling videos from images, story content, AI
 4. Preview and export the MP4. Export supports cut, fade, slide-left, slide-up, and zoom-blend transitions, plus music, voice, and timed sound effects.
 5. Click **Save template** to reuse the visual style, transition, and background music in a new project. Pick the template on the home screen, then supply fresh images and story text.
 
+### Find images by story scene
+
+In **Settings**, add a key for Anthropic, Gemini, or OpenAI and a `PIXABAY_API_KEY`. Paste a story of at least 20 words in **Content**, then open **Scenes** and click **Generate scenes + find photos**. The app divides the story into 4–8 ordered scenes, asks AI for a visual search phrase for each scene, and searches Pixabay for portrait or landscape photos. Edit a phrase and search again if the results are unsuitable. Select one photo per scene, then click **Import** to replace the image timeline and create a subtitle draft. The selected photos are downloaded to local storage; each image keeps its Pixabay source link and creator in the saved project. Review image and subtitle timing before export.
+
+Pixabay photos are attributed in the Scenes and Images views. Search responses are cached for 24 hours, and only selected photos are downloaded. If you do not have a Pixabay key, you can still upload your own images in **Images**.
+
 The app also accepts a YouTube URL when that public video has a transcript. API features require your own keys. FFmpeg must be available on `PATH`, or set `FFMPEG_BINARY` to the executable path.
 
 ## Requirements
@@ -63,6 +69,10 @@ npm run dev
 
 Then open: http://localhost:5173
 
+## Checks
+
+Run `python -m unittest discover -s tests` from `backend/` to check storyboard boundaries, stock-photo metadata, caching, and download validation. Run `npm run build` from `frontend/` to verify the UI bundle. The external AI and Pixabay calls require your own keys; the automated checks use mocked responses.
+
 ## API Keys
 
 Go to **Settings / API Keys** in the app, or edit `backend/.env` directly.
@@ -73,6 +83,7 @@ Go to **Settings / API Keys** in the app, or edit `backend/.env` directly.
 | `OPENAI_API_KEY` | Alternative AI + Whisper API | Optional |
 | `ELEVENLABS_API_KEY` | Text-to-speech | Optional |
 | `GOOGLE_TTS_API_KEY` | Text-to-speech (Google) | Optional |
+| `PIXABAY_API_KEY` | Scene-based stock photo search | Optional |
 
 Transcription works offline with local Whisper (no key needed). First run downloads ~150MB model.
 
