@@ -90,6 +90,13 @@ export default function ImagesTab() {
               <img src={staticUrl(img.url)} alt="" className="w-16 h-12 object-cover rounded-lg flex-shrink-0" />
               <div className="flex-1 min-w-0">
                 <p className="text-xs text-zinc-400 truncate">{img.filename}</p>
+                {img.source?.page_url && (
+                  <a href={img.source.page_url} target="_blank" rel="noreferrer"
+                    onClick={(e) => e.stopPropagation()}
+                    className="text-[10px] text-violet-300 hover:underline block truncate">
+                    Pixabay · {img.source.creator}
+                  </a>
+                )}
                 <div className="flex items-center gap-2 mt-1.5">
                   <input type="number" min={1} max={60} step={0.5}
                     value={img.duration_seconds || 5}

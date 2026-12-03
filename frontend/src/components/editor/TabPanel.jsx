@@ -1,12 +1,14 @@
 import { useEditorStore } from '../../store/editorStore'
 import ContentTab    from './tabs/ContentTab'
 import ImagesTab     from './tabs/ImagesTab'
+import ScenesTab     from './tabs/ScenesTab'
 import TitleTab      from './tabs/TitleTab'
 import SubtitlesTab  from './tabs/SubtitlesTab'
 import AudioTab      from './tabs/AudioTab'
 
 const TABS = [
   { id: 'content',   label: 'Content'   },
+  { id: 'scenes',    label: 'Scenes'    },
   { id: 'images',    label: 'Images'    },
   { id: 'title',     label: 'Title'     },
   { id: 'subtitles', label: 'Subtitles' },
@@ -18,6 +20,7 @@ export default function TabPanel() {
 
   const TabComponent = {
     content:   ContentTab,
+    scenes:    ScenesTab,
     images:    ImagesTab,
     title:     TitleTab,
     subtitles: SubtitlesTab,

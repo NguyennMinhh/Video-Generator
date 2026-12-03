@@ -75,7 +75,7 @@ async def _translate_anthropic(segments: list[dict], source_lang: str, target_la
 async def _translate_gemini(segments: list[dict], source_lang: str, target_lang: str) -> list[dict]:
     import google.generativeai as genai
     genai.configure(api_key=os.getenv("GEMINI_API_KEY"))
-    model    = genai.GenerativeModel("gemini-1.5-flash")
+    model    = genai.GenerativeModel("gemini-3.8-flash")
     response = model.generate_content(_build_prompt(segments, source_lang, target_lang))
     return _parse_response(response.text, segments)
 
