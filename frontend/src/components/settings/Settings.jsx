@@ -8,6 +8,7 @@ const KEY_LABELS = {
   ELEVENLABS_API_KEY: { label: 'ElevenLabs TTS', hint: 'Text-to-speech voices',         url: 'https://elevenlabs.io' },
   GOOGLE_TTS_API_KEY: { label: 'Google TTS',     hint: 'Alternative TTS',               url: 'https://console.cloud.google.com' },
   YOUTUBE_API_KEY:    { label: 'YouTube API',    hint: 'Optional — public videos work without key', url: 'https://console.cloud.google.com' },
+  PIXABAY_API_KEY:    { label: 'Pixabay',        hint: 'Find and import photos for story scenes', url: 'https://pixabay.com/api/docs/' },
 }
 
 const WHISPER_MODELS = ['tiny', 'base', 'small', 'medium']

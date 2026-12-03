@@ -1,13 +1,14 @@
 import { useState } from 'react'
 import { useEditorStore } from '../../../store/editorStore'
 import { api } from '../../../api/client'
+import { buildDraft, splitScript } from '../../../utils/autoDraft'
 
 export default function ContentTab() {
   const {
     content_text, setContentText,
     subtitles, setSubtitles,
     translations, setTranslations,
-    images, subtitle_start,
+    images, reorderImages, subtitle_start, setSubtitleWindow, setTts,
   } = useEditorStore()
 
   const [ytUrl,       setYtUrl]       = useState('')
@@ -15,6 +16,52 @@ export default function ContentTab() {
   const [error,       setError]       = useState(null)
   const [source,      setSource]      = useState('manual')  // 'manual' | 'youtube'
   const [doTranslate, setDoTranslate] = useState(false)
+  const [generateNarration, setGenerateNarration] = useState(false)
+  const [draftMessage, setDraftMessage] = useState('')
+
+  const autoBuild = async () => {
+    setError(null)
+    setDraftMessage('')
+    if (!content_text.trim() || !images.length) {
+      setError('Add story text and at least one image before auto-building.')
+      return
+    }
+    setLoading('auto')
+    try {
+      let script = content_text.trim()
+      const sourceLines = splitScript(script)
+      if (doTranslate) {
+        const sourceSegments = sourceLines.map((text, i) => ({ id: `auto-${i}`, text }))
+        const { translations: result } = await api.post('/ai/translate', {
+          segments: sourceSegments,
+          source_lang: 'en',
+          target_lang: 'vi',
+        })
+        const translated = new Map(result.map((item) => [item.id, item.vi_text]))
+        script = sourceSegments.map((item) => translated.get(item.id) || item.text).join(' ')
+        setTranslations(result)
+      } else {
+        setTranslations([])
+      }
+
+      let voiceDuration = 0
+      if (generateNarration) {
+        const voice = await api.post('/ai/tts', { text: script })
+        setTts({ ...voice, volume: 1, source: 'api' })
+        voiceDuration = voice.duration_seconds || 0
+      }
+
+      const draft = buildDraft(script, images.length, voiceDuration)
+      reorderImages(images.map((img, index) => ({ ...img, duration_seconds: draft.imageDurations[index] })))
+      setSubtitles(draft.subtitles)
+      setSubtitleWindow(0, null)
+      setDraftMessage(`Draft ready: ${draft.subtitles.length} subtitles, ${images.length} images, ~${draft.duration}s. Review timing before export.`)
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setLoading(null)
+    }
+  }
 
   // ── YouTube import ────────────────────────────────────────────────────────
   const fetchYoutube = async () => {
@@ -76,6 +123,12 @@ export default function ContentTab() {
         target_lang: 'vi',
       })
       setTranslations(result)
+      const translated = new Map(result.map((item) => [item.id, item.vi_text]))
+      setSubtitles(segs.map((seg) => ({
+        ...seg,
+        source_text: seg.source_text || seg.text,
+        text: translated.get(seg.id) || seg.text,
+      })))
     } catch (e) {
       setError(e.message)
     } finally {
@@ -138,6 +191,25 @@ export default function ContentTab() {
           <span className="text-[10px] text-violet-400">recommended</span>
         )}
       </label>
+
+      <div className="rounded-xl border border-violet-500/30 bg-violet-950/20 p-3 space-y-3">
+        <div>
+          <p className="text-sm font-medium">Auto-build draft</p>
+          <p className="text-xs text-zinc-400 mt-1">Create timed subtitles and fit your images to the story. Narration uses your configured TTS provider.</p>
+        </div>
+        <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
+          <input type="checkbox" checked={generateNarration}
+            onChange={(e) => setGenerateNarration(e.target.checked)}
+            className="accent-violet-500" />
+          Generate narration too (requires a TTS API key)
+        </label>
+        <button onClick={autoBuild} disabled={!!loading || !content_text.trim() || !images.length}
+          className="w-full py-2 rounded-lg bg-violet-600 hover:bg-violet-500 text-sm font-medium disabled:opacity-50">
+          {loading === 'auto' ? 'Building draft...' : 'Auto-build from story + images'}
+        </button>
+        {!images.length && <p className="text-xs text-zinc-500">Upload images in the Images tab first.</p>}
+        {draftMessage && <p className="text-xs text-green-400">{draftMessage}</p>}
+      </div>
 
       {/* ── Split button ── */}
       <button

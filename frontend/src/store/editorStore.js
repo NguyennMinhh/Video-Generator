@@ -17,6 +17,7 @@ const DEFAULT_STATE = {
   // ── Images ──────────────────────────────────────────────────────────────────
   // [{ id, file_id, url, path, filename, duration_seconds, motion_effect, filter_effect }]
   images: [],
+  storyboard: [],  // ordered story scenes and selected stock photo metadata
 
   // ── Transition ──────────────────────────────────────────────────────────────
   transition:          'fade',   // cut | fade | slide_left | slide_up | zoom_blend
@@ -98,7 +99,7 @@ export const useEditorStore = create((set, get) => ({
 
   // ── Images ──────────────────────────────────────────────────────────────────
   addImage: (img) => set((s) => ({
-    images: [...s.images, { ...img, motion_effect: 'none', filter_effect: 'normal', duration_seconds: 5 }],
+    images: [...s.images, { motion_effect: 'none', filter_effect: 'normal', duration_seconds: 5, ...img }],
     saved:  false,
   })),
 
@@ -112,6 +113,18 @@ export const useEditorStore = create((set, get) => ({
   updateImage: (id, patch) => set((s) => ({
     images: s.images.map((i) => i.id === id ? { ...i, ...patch } : i),
     saved:  false,
+  })),
+
+  setStoryboard: (storyboard) => set({ storyboard, saved: false }),
+  setSceneKeyword: (id, keyword) => set((s) => ({
+    storyboard: s.storyboard.map((scene) => scene.id === id
+      ? { ...scene, keyword, selected_photo: null } : scene),
+    saved: false,
+  })),
+  selectScenePhoto: (id, photo) => set((s) => ({
+    storyboard: s.storyboard.map((scene) => scene.id === id
+      ? { ...scene, selected_photo: photo } : scene),
+    saved: false,
   })),
 
   totalDuration: () => {
@@ -180,6 +193,7 @@ function _extractSpec(s) {
   return {
     orientation:       s.orientation,
     images:            s.images,
+    storyboard:        s.storyboard,
     transition:        s.transition,
     transition_duration: s.transition_duration,
     title:             s.title,

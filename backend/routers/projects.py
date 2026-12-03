@@ -4,7 +4,7 @@ from pydantic import BaseModel
 from typing import Optional
 import json
 
-from database import get_db, Project, Tag, ProjectTag
+from database import get_db, Project, Tag, ProjectTag, Template
 
 router = APIRouter()
 
@@ -12,6 +12,7 @@ router = APIRouter()
 class ProjectCreate(BaseModel):
     name: str
     orientation: str = "vertical"   # vertical | horizontal
+    template_id: Optional[str] = None
 
 
 class ProjectUpdate(BaseModel):
@@ -42,7 +43,22 @@ def list_projects(db: Session = Depends(get_db)):
 
 @router.post("")
 def create_project(body: ProjectCreate, db: Session = Depends(get_db)):
-    project = Project(name=body.name, orientation=body.orientation)
+    spec_json = "{}"
+    orientation = body.orientation
+    if body.template_id:
+        template = db.query(Template).filter(Template.id == body.template_id).first()
+        if not template:
+            raise HTTPException(status_code=404, detail="Template not found")
+        try:
+            spec = json.loads(template.config_json)
+            if not isinstance(spec, dict):
+                raise ValueError("Template config must be an object")
+        except (ValueError, TypeError) as exc:
+            raise HTTPException(status_code=400, detail=f"Invalid template: {exc}")
+        orientation = spec.get("orientation", orientation)
+        spec_json = json.dumps(spec)
+    project = Project(name=body.name, orientation=orientation,
+                      template_id=body.template_id, spec_json=spec_json)
     db.add(project)
     db.commit()
     db.refresh(project)

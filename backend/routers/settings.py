@@ -44,6 +44,7 @@ KNOWN_KEYS = [
     "ELEVENLABS_API_KEY",
     "GOOGLE_TTS_API_KEY",
     "YOUTUBE_API_KEY",
+    "PIXABAY_API_KEY",
     "LOCAL_WHISPER",       # true | false
     "WHISPER_MODEL",       # base | small | medium
 ]
@@ -122,6 +123,14 @@ def test_connection(key_name: str):
             if r.ok:
                 return {"ok": True, "message": "Connected to ElevenLabs"}
             return {"ok": False, "message": f"ElevenLabs returned {r.status_code}"}
+
+        if key_name == "PIXABAY_API_KEY":
+            import requests
+            r = requests.get("https://pixabay.com/api/",
+                             params={"key": val, "q": "nature", "per_page": 3},
+                             timeout=10)
+            return {"ok": r.ok, "message": "Connected to Pixabay" if r.ok
+                    else f"Pixabay returned {r.status_code}"}
 
         return {"ok": True, "message": f"{key_name} is set (no test available)"}
 
